@@ -34,6 +34,8 @@ public final class OperationProcessor {
 	public static final String CLEAR_BY_DEPOT_NAME = "clear_by_depot_name";
 	public static final String INSTANT_DEPLOY_BY_DEPOT_IDS = "instant_deploy_by_depot_ids";
 	public static final String INSTANT_DEPLOY_BY_DEPOT_NAME = "instant_deploy_by_depot_name";
+	public static final String POINTS = "points";
+	public static final String THROW_POINTS = "throw_points";
 
 	// Server to client
 	public static final String VEHICLES_LIFTS = "vehicles_lifts";
@@ -93,6 +95,10 @@ public final class OperationProcessor {
 			case INSTANT_DEPLOY_BY_DEPOT_NAME:
 				new DepotOperationByName(jsonReader).instantDeploy(simulator);
 				return null;
+			case POINTS:
+				return new PointsRequest(jsonReader).query(simulator);
+			case THROW_POINTS:
+				return new ThrowPoints(jsonReader).throwPoints(simulator);
 			default:
 				return null;
 		}
