@@ -30,6 +30,10 @@ public class Vehicle extends VehicleSchema implements Utilities {
 	 * Extra distance beyond braking and throw time at which a vehicle asks for points ahead.
 	 */
 	private static final double POINTS_REQUEST_EXTRA_DISTANCE = 30;
+	/**
+	 * How far ahead a standing vehicle asks for points.
+	 */
+	private static final double POINTS_REQUEST_STANDING_DISTANCE = 60;
 
 	/**
 	 * The amount of time to check for a blocked status again after detecting a blocked status.
@@ -299,6 +303,9 @@ public class Vehicle extends VehicleSchema implements Utilities {
 
 		vehicleExtraData.setStoppingPoint(railProgress);
 		stoppingCooldown = 0;
+
+		// Set the points ahead while standing (at a platform, at a signal, or stopped by the driver), so they are ready on departure
+		requestPointsAhead(currentIndex, POINTS_REQUEST_STANDING_DISTANCE);
 
 		if (isCurrentlyManual()) {
 			if (railProgress == pathData.getStartDistance()) {
@@ -598,6 +605,7 @@ public class Vehicle extends VehicleSchema implements Utilities {
 	 * @return the distance until the rail is blocked or -1 if there is nothing in front
 	 */
 	private double railBlockedDistance(int currentIndex, double checkRailProgress, double checkDistance, @Nullable ObjectArrayList<Object2ObjectAVLTreeMap<Position, Object2ObjectAVLTreeMap<Position, VehiclePosition>>> vehiclePositions, boolean reserveRail, boolean secondPass) {
+		final ObjectOpenHashSet<Points> pointsSeen = new ObjectOpenHashSet<>();
 		int index = currentIndex;
 
 		while (vehiclePositions != null && index < vehicleExtraData.immutablePath.size()) {
@@ -609,7 +617,7 @@ public class Vehicle extends VehicleSchema implements Utilities {
 			}
 
 			final double blockedStartOffset = Math.max(0, pathData.getStartDistance() - checkRailProgress);
-			final double pointsBlockedOffset = secondPass ? -1 : getPointsBlockedOffset(pathData, checkRailProgress, checkRailProgressEnd);
+			final double pointsBlockedOffset = secondPass ? -1 : getPointsBlockedOffset(pathData, checkRailProgress, checkRailProgressEnd, pointsSeen);
 
 			if (pointsBlockedOffset >= 0) {
 				return pointsBlockedOffset;
@@ -641,7 +649,7 @@ public class Vehicle extends VehicleSchema implements Utilities {
 	 *
 	 * @return the distance from {@code checkRailProgress} at which the vehicle must stop, or {@code -1} if the points are clear
 	 */
-	private double getPointsBlockedOffset(PathData pathData, double checkRailProgress, double checkRailProgressEnd) {
+	private double getPointsBlockedOffset(PathData pathData, double checkRailProgress, double checkRailProgressEnd, ObjectOpenHashSet<Points> pointsSeen) {
 		if (isClientside || transportMode != TransportMode.TRAIN) {
 			return -1;
 		}
@@ -653,6 +661,10 @@ public class Vehicle extends VehicleSchema implements Utilities {
 				continue;
 			}
 			final Points points = data.pointsManager.getPointsForRailEnd(rail, nodes[i]);
+			// Only the nearest visit to a set of points counts; a later visit (after turning back) waits until this one is passed
+			if (points != null && !pointsSeen.add(points)) {
+				continue;
+			}
 			if (points != null && !points.request(id, points.getExitIndex(rail), data.getCurrentMillis())) {
 				return Math.max(0, nodeDistances[i] - checkRailProgress - (i == 0 ? 0 : TRAILING_POINTS_CLEARANCE));
 			}
@@ -665,12 +677,13 @@ public class Vehicle extends VehicleSchema implements Utilities {
 	 */
 	private void requestPointsAhead(int currentIndex, double lookAheadDistance) {
 		final double endProgress = railProgress + lookAheadDistance;
+		final ObjectOpenHashSet<Points> pointsSeen = new ObjectOpenHashSet<>();
 		for (int index = currentIndex; index < vehicleExtraData.immutablePath.size(); index++) {
 			final PathData pathData = vehicleExtraData.immutablePath.get(index);
 			if (pathData.getStartDistance() > endProgress) {
 				break;
 			}
-			getPointsBlockedOffset(pathData, railProgress, endProgress);
+			getPointsBlockedOffset(pathData, railProgress, endProgress, pointsSeen);
 		}
 	}
 
